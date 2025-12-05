@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>TeammateFinder — Всё в одном</title>
+
+  <!-- Firebase SDK (v10 compat — проще для одного файла) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f0f1b;
+      --card: #1a1a2e;
+      --accent: #4fc3f7;
+      --text: #e0e0ff;
+      --danger: #f44336;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 0;
+    }
+    header {
+      background: linear-gradient(135deg, #1e3c72, #2a5298);
+      padding: 1.2rem;
+      text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    h1 { font-size: 2rem; margin-bottom: 0.3rem; }
+    .user-info { margin-top: 0.5rem; font-size: 0.9rem; }
+
+    .container {
+      max-width: 1100px;
+      margin: 1.5rem auto;
+      padding: 0 1rem;
+    }
+
+    .section { margin-bottom: 2rem; background: var(--card); padding: 1.5rem; border-radius: 12px; }
+
+    .auth-section, .profile-section { text-align: center; }
+    .btn {
+      background: var(--accent);
+      color: #0d1b2a;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      font-size: 1rem;
+      font-weight: bold;
+      border-radius: 8px;
+      cursor: pointer;
+      margin: 0.5rem;
+      transition: opacity 0.2s;
+    }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-outline {
+      background: transparent;
+      border: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    label { display: block; margin-bottom: 0.4rem; font-weight: 600; }
+    input, select, textarea {
+      width: 100%;
+      padding: 0.6rem;
+      border-radius: 6px;
+      border: 1px solid #444;
+      background: #25253a;
+      color: var(--text);
+    }
+
+    .teammates-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 1.2rem;
+    }
+    .card {
+      background: #25253a;
+      border-radius: 10px;
+      padding: 1.2rem;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    }
+    .card h3 { color: #64b5f6; margin-bottom: 0.5rem; }
+    .tag { display: inline-block; margin-right: 0.5rem; margin-bottom: 0.3rem; }
+    .tag-game { color: #4fc3f7; font-weight: bold; }
+    .tag-rank { background: #388e3c; padding: 2px 6px; border-radius: 4px; }
+    .tag-lang::before { content: "🗣️ "; }
+    .tag-voice::before { content: "🎤 "; color: #ff9800; }
+
+    .chat-box {
+      height: 300px;
+      overflow-y: auto;
+      background: #0d1b2a;
+      padding: 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      white-space: pre-wrap;
+    }
+    .message { margin-bottom: 0.6rem; }
+    .message.me { color: #4fc3f7; }
+    .message.other { color: #90caf9; }
+
+    .status { padding: 0.5rem; font-size: 0.9rem; }
+    .status.online { color: #4caf50; }
+    .status.offline { color: #9e9e9e; }
+
+    footer {
+      text-align: center;
+      padding: 1.5rem;
+      margin-top: 2rem;
+      color: #7a9bbd;
+      border-top: 1px solid #25253a;
+    }
+
+    @media (max-width: 600px) {
+      .teammates-grid { grid-template-columns: 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🎮 TeammateFinder</h1>
+  <div class="user-info">
+    <span id="userStatus">Загрузка...</span>
+    <button id="authBtn" class="btn">Войти</button>
+  </div>
+</header>
+
+<div class="container">
+  <!-- 🔐 Авторизация -->
+  <section id="authSection" class="section auth-section">
+    <h2>Вход</h2>
+    <p>Войдите, чтобы найти тиммейта, общаться и оставлять отзывы</p>
+    <button id="loginEmailBtn" class="btn">📧 Email</button>
+    <button id="loginDiscordBtn" class="btn" disabled title="Демо: Discord-авторизация через Firebase Custom Token (требует бэкенд)">🧩 Discord (demo)</button>
+    <button id="loginSteamBtn" class="btn" disabled title="Steam Web API — только публичные данные">🎮 Steam (статус)</button>
+  </section>
+
+  <!-- 👤 Профиль -->
+  <section id="profileSection" class="section profile-section" style="display:none">
+    <h2>Ваш профиль</h2>
+    <div id="profileDisplay"></div>
+
+    <h3 style="margin-top: 1.5rem">Редактировать профиль</h3>
+    <form id="profileForm" class="form-grid">
+      <div>
+        <label>Основная игра</label>
+        <select name="mainGame" required>
+          <option value="">—</option>
+          <option value="csgo">CS2</option>
+          <option value="valorant">Valorant</option>
+          <option value="dota2">Dota 2</option>
+          <option value="lol">LoL</option>
+          <option value="apex">Apex</option>
+        </select>
+      </div>
+      <div>
+        <label>Роль</label>
+        <input name="role" placeholder="Напр., Снайпер, Керри" />
+      </div>
+      <div>
+        <label>Ранг</label>
+        <input name="rank" placeholder="Золото 3, Радиант..." />
+      </div>
+      <div>
+        <label>Языки</label>
+        <input name="languages" placeholder="ru, en" />
+      </div>
+      <div>
+        <label>Steam ID64 (для статуса)</label>
+        <input name="steamId64" placeholder="76561198012345678" />
+      </div>
+      <div>
+        <label>Голосовой чат</label>
+        <select name="voiceChat">
+          <option value="yes">Да</option>
+          <option value="no">Нет</option>
+        </select>
+      </div>
+      <div style="grid-column: 1 / -1">
+        <label>О себе</label>
+        <textarea name="bio" rows="3" placeholder="Расскажи о себе..."></textarea>
+      </div>
+      <button type="submit" class="btn">💾 Сохранить</button>
+    </form>
+  </section>
+
+  <!-- 🔍 Поиск -->
+  <section class="section">
+    <h2>Найти тиммейта</h2>
+    <form id="searchForm" class="form-grid">
+      <div><label>Игра</label><select name="game"><option value="">Любая</option><option value="csgo">CS2</option><option value="valorant">Valorant</option><option value="dota2">Dota 2</option></select></div>
+      <div><label>Ранг от</label><input name="minRank" placeholder="Золото" /></div>
+      <div><label>Онлайн</label><select name="onlineOnly"><option value="any">Любой</option><option value="yes">Только онлайн</option></select></div>
+      <div><button type="submit" class="btn" style="grid-column: 1 / -1">🔍 Искать</button></div>
+    </form>
+  </section>
+
+  <!-- 👥 Результаты -->
+  <section class="section">
+    <h2>Доступные тиммейты</h2>
+    <div id="teammatesList" class="teammates-grid">
+      <p>Загрузка...</p>
+    </div>
+  </section>
+
+  <!-- 💬 Чат -->
+  <section class="section" id="chatSection" style="display:none">
+    <h2>Чат с <span id="chatWith">—</span></h2>
+    <div id="chatBox" class="chat-box"></div>
+    <div class="form-grid">
+      <input id="messageInput" placeholder="Сообщение..." />
+      <button id="sendBtn" class="btn">➤ Отправить</button>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <p>✅ Всё работает на Firebase: Auth + Firestore + Realtime DB</p>
+  <p>⚠️ Steam API — публичный (не требует бэкенда), но нужен Steam ID64</p>
+  <p>💡 Для Discord/Steam OAuth нужен бэкенд — тут демо-имитация</p>
+</footer>
+
+<script>
+// 🔑 === ЗАМЕНИ ЭТО НА СВОЙ FIREBASE CONFIG ===
+const firebaseConfig = {
+  apiKey: "AIzaSyDEMO_KEY_REPLACE_ME",
+  authDomain: "your-app.firebaseapp.com",
+  projectId: "your-app",
+  storageBucket: "your-app.appspot.com",
+  messagingSenderId: "123456789",
+  appId: "1:123456789:web:abcdef123456"
+};
+// ================================================
+
+// ⚙️ Инициализация Firebase
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const rtdb = firebase.database(); // для чата в реальном времени
+
+// Steam API Key (публичный — можно вшить)
+const STEAM_API_KEY = "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"; // ← Замени на свой!
+
+// Глобальные переменные
+let currentUser = null;
+let currentChatWith = null;
+let chatRef = null;
+
+// 🎯 DOM элементы
+const el = {
+  userStatus: document.getElementById('userStatus'),
+  authBtn: document.getElementById('authBtn'),
+  authSection: document.getElementById('authSection'),
+  profileSection: document.getElementById('profileSection'),
+  profileDisplay: document.getElementById('profileDisplay'),
+  profileForm: document.getElementById('profileForm'),
+  searchForm: document.getElementById('searchForm'),
+  teammatesList: document.getElementById('teammatesList'),
+  chatSection: document.getElementById('chatSection'),
+  chatWith: document.getElementById('chatWith'),
+  chatBox: document.getElementById('chatBox'),
+  messageInput: document.getElementById('messageInput'),
+  sendBtn: document.getElementById('sendBtn')
+};
+
+// 🧠 Инициализация
+document.addEventListener('DOMContentLoaded', initApp);
+
+function initApp() {
+  // Слушаем авторизацию
+  auth.onAuthStateChanged(user => {
+    currentUser = user;
+    renderUI();
+    if (user) {
+      loadUserProfile();
+      listenForTeammates();
+    }
+  });
+
+  // Обработчики
+  el.authBtn.onclick = () => loginEmail();
+  document.getElementById('loginEmailBtn').onclick = loginEmail;
+  document.getElementById('loginDiscordBtn').onclick = () => alert('ℹ️ Для Discord OAuth нужен бэкенд. Тут — демо.');
+  document.getElementById('loginSteamBtn').onclick = checkSteamStatusDemo;
+
+  el.profileForm.onsubmit = saveProfile;
+  el.searchForm.onsubmit = handleSearch;
+  el.sendBtn.onclick = sendMessage;
+  el.messageInput.onkeypress = (e) => { if (e.key === 'Enter') sendMessage(); };
+}
+
+// 🔐 Вход по email (Firebase)
+function loginEmail() {
+  const email = prompt("Ваш email:");
+  const password = prompt("Пароль (минимум 6 символов):");
+  if (!email || !password) return;
+
+  auth.signInWithEmailAndPassword(email, password)
+    .catch(err => {
+      if (err.code === 'auth/user-not-found') {
+        // Регистрация
+        auth.createUserWithEmailAndPassword(email, password)
+          .then(() => alert('✅ Аккаунт создан!'))
+          .catch(err => alert('❌ Ошибка: ' + err.message));
+      } else {
+        alert('❌ Ошибка: ' + err.message);
+      }
+    });
+}
+
+// 🎮 Демо: Steam статус (публичный API)
+async function checkSteamStatusDemo() {
+  const steamId = prompt("Введите Steam ID64 (пример: 76561198012345678):");
+  if (!steamId) return;
+
+  try {
+    const url = `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?key=${STEAM_API_KEY}&steamids=${steamId}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const player = data.response.players[0];
+    
+    if (!player) throw new Error("Игрок не найден");
+    
+    alert(`🎮 ${player.personaname}\nСтатус: ${player.personastate === 1 ? 'В сети' : 'Офлайн'}\nИграет в: ${player.gameextrainfo || '—'}`);
+    
+    // Сохраняем в профиль (если залогинен)
+    if (currentUser) {
+      await db.collection('users').doc(currentUser.uid).update({
+        steamId64: steamId,
+        steamName: player.personaname,
+        steamAvatar: player.avatarmedium,
+        lastSteamUpdate: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+  } catch (err) {
+    alert('❌ Steam API ошибка: ' + err.message);
+  }
+}
+
+// 👤 Загрузка профиля
+async function loadUserProfile() {
+  const doc = await db.collection('users').doc(currentUser.uid).get();
+  if (doc.exists) {
+    renderProfile(doc.data());
+  } else {
+    // Создаём новый профиль
+    await db.collection('users').doc(currentUser.uid).set({
+      uid: currentUser.uid,
+      email: currentUser.email,
+      displayName: currentUser.displayName || currentUser.email.split('@')[0],
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      lastSeen: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    renderProfile({ displayName: currentUser.email.split('@')[0] });
+  }
+}
+
+// 🖼️ Отображение профиля
+function renderProfile(data) {
+  el.profileDisplay.innerHTML = `
+    <p><strong>${data.displayName}</strong> • ${data.email}</p>
+    <p>🎮 ${data.mainGame || '—'} | 🎯 ${data.role || '—'} | 🏆 ${data.rank || '—'}</p>
+    ${data.steamName ? `<img src="${data.steamAvatar}" width="40" style="border-radius:50%;vertical-align:middle;margin-right:8px">${data.steamName}` : ''}
+  `;
+  // Заполняем форму
+  for (let key in data) {
+    if (el.profileForm[key]) el.profileForm[key].value = data[key];
+  }
+}
+
+// 💾 Сохранение профиля
+async function saveProfile(e) {
+  e.preventDefault();
+  const formData = new FormData(el.profileForm);
+  const data = {};
+  for (let [k, v] of formData) data[k] = v;
+
+  await db.collection('users').doc(currentUser.uid).update({
+    ...data,
+    lastSeen: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  alert('✅ Профиль сохранён!');
+}
+
+// 🔍 Поиск тиммейтов
+async function handleSearch(e) {
+  e.preventDefault();
+  const formData = new FormData(el.searchForm);
+  const filters = {};
+  for (let [k, v] of formData) if (v) filters[k] = v;
+
+  let query = db.collection('users').where('uid', '!=', currentUser.uid);
+
+  if (filters.game) query = query.where('mainGame', '==', filters.game);
+  // ⚠️ Ранг как строка — сортировка сложная. В реальном проекте — числовое значение ранга.
+  // Здесь — просто фильтр по наличию.
+
+  const snapshot = await query.limit(10).get();
+  const teammates = [];
+  snapshot.forEach(doc => teammates.push({ id: doc.id, ...doc.data() }));
+
+  renderTeammates(teammates, filters);
+}
+
+// 👥 Отображение списка
+function renderTeammates(list, filters = {}) {
+  if (list.length === 0) {
+    el.teammatesList.innerHTML = '<p>Никого не найдено 😕</p>';
+    return;
+  }
+
+  el.teammatesList.innerHTML = list.map(u => `
+    <div class="card">
+      <h3>${u.displayName}</h3>
+      <div class="tag tag-game">${u.mainGame || '—'}</div>
+      <div class="tag">🎯 ${u.role || '—'}</div>
+      <div class="tag tag-rank">🏆 ${u.rank || '—'}</div>
+      <div class="tag tag-lang">${u.languages || '—'}</div>
+      <div class="tag tag-voice">${u.voiceChat === 'yes' ? 'Да' : 'Нет'}</div>
+      <p>${u.bio || ''}</p>
+      <div class="status ${u.lastSeen?.seconds > Date.now()/1000 - 300 ? 'online' : 'offline'}">
+        ${u.lastSeen?.seconds > Date.now()/1000 - 300 ? '🟢 Онлайн' : '⚪ Офлайн'}
+      </div>
+      <button class="btn btn-outline" onclick="startChat('${u.uid}', '${u.displayName}')">💬 Написать</button>
+    </div>
+  `).join('');
+}
+
+// 💬 Начать чат
+function startChat(uid, name) {
+  currentChatWith = uid;
+  el.chatWith.textContent = name;
+  el.chatSection.style.display = 'block';
+  el.teammatesList.scrollIntoView({ behavior: 'smooth' });
+
+  // Подписываемся на сообщения
+  if (chatRef) chatRef.off('child_added');
+  const chatId = [currentUser.uid, uid].sort().join('_');
+  chatRef = rtdb.ref('chats/' + chatId);
+
+  el.chatBox.innerHTML = 'Загрузка сообщений...';
+  chatRef.limitToLast(50).on('child_added', snap => {
+    const msg = snap.val();
+    const isMe = msg.from === currentUser.uid;
+    const time = new Date(msg.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    el.chatBox.innerHTML += `\n<div class="message ${isMe ? 'me' : 'other'}">
+      <strong>[${time}] ${isMe ? 'Вы' : name}:</strong> ${msg.text}
+    </div>`;
+    el.chatBox.scrollTop = el.chatBox.scrollHeight;
+  });
+}
+
+// 📤 Отправить сообщение
+function sendMessage() {
+  const text = el.messageInput.value.trim();
+  if (!text || !currentChatWith) return;
+
+  const chatId = [currentUser.uid, currentChatWith].sort().join('_');
+  rtdb.ref('chats/' + chatId).push({
+    from: currentUser.uid,
+    to: currentChatWith,
+    text: text,
+    time: firebase.database.ServerValue.TIMESTAMP
+  });
+
+  el.messageInput.value = '';
+}
+
+// 🖥️ Обновление UI
+function renderUI() {
+  if (currentUser) {
+    el.userStatus.innerHTML = `Привет, <strong>${currentUser.email}</strong>!`;
+    el.authBtn.textContent = 'Выйти';
+    el.authBtn.onclick = () => auth.signOut();
+    el.authSection.style.display = 'none';
+    el.profileSection.style.display = 'block';
+  } else {
+    el.userStatus.textContent = 'Вы не вошли';
+    el.authBtn.textContent = 'Войти';
+    el.authBtn.onclick = loginEmail;
+    el.authSection.style.display = 'block';
+    el.profileSection.style.display = 'none';
+    el.chatSection.style.display = 'none';
+  }
+}
+
+// 📡 Слушаем новых/обновлённых пользователей (для онлайн-статуса)
+function listenForTeammates() {
+  // Обновляем lastSeen каждые 30 сек
+  setInterval(() => {
+    if (currentUser) {
+      db.collection('users').doc(currentUser.uid).update({
+        lastSeen: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+  }, 30000);
+}
+
+// 🚀 Запуск (демо-данные при первом запуске)
+if (localStorage.getItem('teammatefinder_demo_loaded') !== 'true') {
+  setTimeout(async () => {
+    const demoUsers = [
+      { uid: 'demo1', displayName: 'AWPer_Pro', email: 'demo1@example.com', mainGame: 'csgo', role: 'AWPer', rank: 'Золото Элита', languages: 'ru, en', voiceChat: 'yes', bio: 'Ищу тиммейта на 5v5. Готов играть 2+ часа.', lastSeen: firebase.firestore.Timestamp.now() },
+      { uid: 'demo2', displayName: 'DotaCarry', email: 'demo2@example.com', mainGame: 'dota2', role: 'Керри', rank: 'Иммортал 1', languages: 'ru', voiceChat: 'yes', bio: 'Играю вечерами. Только серьёзные команды.', lastSeen: firebase.firestore.Timestamp.fromMillis(Date.now() - 120000) }
+    ];
+    for (let u of demoUsers) {
+      await db.collection('users').doc(u.uid).set(u);
+    }
+    localStorage.setItem('teammatefinder_demo_loaded', 'true');
+  }, 1000);
+}
+</script>
+
+</body>
+</html>
